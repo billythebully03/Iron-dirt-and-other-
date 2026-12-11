@@ -107,6 +107,21 @@ html,body{margin:0;height:100%;background:#000;color:#d8cfb8;font-family:Georgia
 <div id="dead" class="ov"><h2>ВЫ ПОГИБЛИ</h2><button class="btn" id="dCont">Загрузить сохранение</button><button class="btn" id="dMenu">В главное меню</button></div>
 <div id="bub"></div>
 
+<script>
+// Queue a menu click if the external Three.js module has not finished initializing yet.
+(function(){
+  const button=document.getElementById('bNew');
+  window.__pendingNewGame=false;
+  button.addEventListener('click',function(event){
+    if(typeof window.startNewGame==='function')return;
+    event.preventDefault();event.stopImmediatePropagation();
+    window.__pendingNewGame=true;button.disabled=true;button.textContent='Загрузка игры…';
+    window.setTimeout(function(){
+      if(window.__pendingNewGame){window.__pendingNewGame=false;button.disabled=false;button.textContent='Перезагрузить игру';button.title='Игровой модуль не загрузился. Проверьте соединение и обновите страницу.';button.onclick=function(){location.reload()}}
+    },20000);
+  });
+})();
+</script>
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 
@@ -1571,10 +1586,17 @@ function beginPlay(wake){
   if(!touchMode)UI.msg('Кликните по экрану, чтобы захватить мышь','');
 }
 async function startNew(){
-  AU.init();AU.resume();$('menu').classList.remove('on');$('load').classList.add('on');$('llog').innerHTML='';
-  await generateWorld((Math.random()*1e9)|0);Wd.time=6.2+Math.random()*1.5;
-  createPlayer({});giveStartKit();placePlayerAtBed();for(const n of Wd.npcs)if(Math.hypot(n.x-P.x,n.z-P.z)<1.2){n.x+=1.5}
-  await new Promise(r=>setTimeout(r,500));beginPlay(true);
+  const button=$('bNew');button.disabled=true;
+  try{
+    AU.init();AU.resume();$('menu').classList.remove('on');$('load').classList.add('on');$('llog').innerHTML='';
+    await generateWorld((Math.random()*1e9)|0);Wd.time=6.2+Math.random()*1.5;
+    createPlayer({});giveStartKit();placePlayerAtBed();for(const n of Wd.npcs)if(Math.hypot(n.x-P.x,n.z-P.z)<1.2){n.x+=1.5}
+    await new Promise(r=>setTimeout(r,500));beginPlay(true);
+  }catch(error){
+    console.error('Не удалось запустить новую игру:',error);Game.state='menu';Game.ready=false;
+    $('load').classList.remove('on');$('hud').classList.remove('on');$('menu').classList.add('on');
+    button.disabled=false;button.textContent='Ошибка — попробовать снова';button.title=error&&error.message||String(error);
+  }
 }
 async function continueGame(){
   let d;try{d=JSON.parse(localStorage.getItem('gj_save'))}catch(e){}if(!d)return;
@@ -1587,7 +1609,8 @@ async function continueGame(){
   for(const dd of d.dead){const n=Wd.npcs[dd.id];if(n){n.x=dd.x;n.z=dd.z;killNpc(n,false);n.fall=1;n.reported=true;n.pools=5}}
   await new Promise(r=>setTimeout(r,400));beginPlay(false);
 }
-$('bNew').onclick=startNew;$('bCont').onclick=continueGame;
+window.startNewGame=startNew;$('bNew').onclick=startNew;$('bCont').onclick=continueGame;
+if(window.__pendingNewGame){window.__pendingNewGame=false;startNew()}
 $('bCont').disabled=!localStorage.getItem('gj_save');
 if(sessionStorage.getItem('autoload')){sessionStorage.removeItem('autoload');if(localStorage.getItem('gj_save'))setTimeout(continueGame,100)}
 
