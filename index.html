@@ -729,11 +729,15 @@ function animChar(n,dt,fp){
   if(n.hangArms!==false&&(sp>.2))p.rsx=sw*.55+.05,p.lsx=-sw*.55+.05;
   const ready=fp||n.ready;
   if(ready){const bob=Math.sin(wp*2)*.04*clamp(sp/3,0,1.3);p.rsx=.95+bob;p.rex=1.35;p.rsz=.14;p.lsx=.85+bob;p.lex=1.45;p.lsz=-.16}
-  if(n.mode==='talk'){p.rsx=.8+Math.sin(T*3)*.4;p.rex=1.2+Math.sin(T*4.2)*.35;p.lsx=.3+Math.sin(T*2.4+1)*.2;p.lex=.8;p.hy=Math.sin(T*1.3)*.3}
+  if(n.mode==='talk'){p.rsx=.8+Math.sin(T*3)*.4;p.rex=1.2+Math.sin(T*4.2)*.35;p.lsx=.3+Math.sin(T*2.4+1)*.2;p.lex=.8;p.hy=Math.sin(T*1.3)*.3;p.tx+=Math.sin(T*1.7)*.035}
+  else if(n.mode==='throw'){p.tx=-.55+Math.sin(T*9)*.035;p.rsx=1.1;p.rex=.65;p.lsx=1.25;p.lex=.55;p.rsz=.2;p.lsz=-.2}
+  else if(n.mode==='kick'){p.tx=-.2;p.rsx=.8;p.lsx=1.1;p.rx=-.9;p.lx=.65}\n  else if(n.mode==='shove'){p.tx=-.38;p.rsx=1.8;p.rex=.2;p.lsx=1.75;p.lex=.2;p.rsz=.05;p.lsz=-.05}
   else if(n.mode==='work'){p.tx=-.85+Math.sin(T*3)*.12;p.hx=.7;p.rsx=.5;p.rex=.2;p.lsx=.5;p.lex=.2;p.lx=0;p.rx=0}
   else if(n.mode==='hold'){const s=n.struggle?Math.sin(T*16):0;p.rsx=1.7+s*.4;p.rex=.5;p.lsx=1.6-s*.4;p.lex=.6;p.rsz=.5;p.lsz=-.5;p.tx=.3;p.hx=-.2;p.lx=.2;p.rx=.1}
   else if(n.mode==='grab'){p.rsx=1.7;p.rex=.8;p.rsz=.18;p.lsx=1.65;p.lex=.85;p.lsz=-.18}
   else if(n.mode==='look'){p.hy=n.lookY||0}
+  if(!fp&&n.block){p.rsx=1.45;p.rex=1.7;p.lsx=1.3;p.lex=1.8;p.rsz=-.28;p.lsz=.3}
+  if(!fp&&n.gesture){const g=Math.sin(T*2.1);p.rsx=.35+g*.25;p.lsx=.3-g*.2;p.hy=(n.headTurn||0)+Math.sin(T*.7)*.1}
   if(n.block){p.rsx=1.45;p.rex=1.75;p.rsz=-.3;p.lsx=1.3;p.lex=1.9;p.lsz=.32}
   let fast=10;
   if(n.atkT>=0){fast=26;const a=n.atkT,wk=n.atkW||'fist',h=n.atkHand||0;
@@ -745,10 +749,12 @@ function animChar(n,dt,fp){
   const cu=c.cur,k=1-Math.exp(-dt*fast);
   for(const key in p)cu[key]=cu[key]===undefined?p[key]:cu[key]+(p[key]-cu[key])*k;
   c.lL.rotation.x=cu.lx;c.lR.rotation.x=cu.rx;c.aR.rotation.set(cu.rsx,0,cu.rsz);c.eR.rotation.x=cu.rex;c.aL.rotation.set(cu.lsx,0,cu.lsz);c.eL.rotation.x=cu.lex;
-  c.tp.rotation.set(cu.tx,cu.ty,cu.tz);c.hp.rotation.set(cu.hx,cu.hy,0);
+  c.tp.rotation.set(cu.tx,cu.ty,cu.tz);c.hp.rotation.set(cu.hx,cu.hy+(n.headTurn||0),0);
   // корень: падение, сон, захват
-  const r=c.root;r.position.set(n.x,n.y,n.z);r.rotation.y=n.yaw;
-  const f=n.fall||0;let rx=f*(n.fallDir||1)*Math.PI/2;r.rotation.x=rx;r.position.y=n.y+Math.abs(f)*.13;
+  const r=c.root;r.position.set(n.x,n.y,n.z);
+  // Взгляд/плечи могут следовать за собеседником независимо от направления ног.
+  const yawTarget=Number.isFinite(n.yaw)?n.yaw:0;r.rotation.y+=angDiff(r.rotation.y,yawTarget)*Math.min(1,dt*10);
+  const f=n.fall||0;let rx=f*(n.fallDir||1)*Math.PI/2;r.rotation.x=rx+(n.lean||0);r.position.y=n.y+Math.abs(f)*.13;
   if(n.mode==='hold')r.rotation.x=.32;
   r.scale.y=1-(n.crouchF||0)*.3;
 }
@@ -761,6 +767,8 @@ const P={x:0,y:0,z:0,yaw:0,pitch:0,vx:0,vz:0,hp:100,maxhp:100,st:100,exh:false,b
 const RANKS={peasant:{n:'Крестьянин',supicion:1,w:['knife'],str:.45},guard:{n:'Стражник',supicion:.6,w:['sword'],str:.7},landlord:{n:'Помещик',supicion:.5,w:['knife'],str:.4}};
 const curWpnKey=()=>P.eq.hand?ITEMS[P.eq.hand].w:'fist';
 const outfitSig=()=>(P.eq.body||'')+'|'+(P.eq.head||'');
+// Смена одежды сбивает узнавание: лицо и силуэт всё ещё можно распознать вблизи, но не с расстояния.
+function disguisePenalty(){const body=P.eq.body||'c_peasant',head=P.eq.head||'';return (body==='c_noble'||body==='c_guard'?0.68:0.82)*(head==='h_helm'||head==='h_hat'||head==='h_cap'?0.78:1)}
 function addItem(k,q=1){
   const it=ITEMS[k];if(!it)return false;
   if(it.t==='coin'||it.t==='food'||k==='rag'){const s=P.bag.find(b=>b.k===k);if(s){s.q+=q;return true}}
@@ -856,7 +864,7 @@ const WANT={level:0,sev:0,sett:null,sig:'',descKnown:false,unseen:0,warnW:0,post
 const LN={
   shout:['Помогите!','Убивают!','Стража!!','Грабят!','Спасите!'],
   report:['Господин стражник! Там злодей!','Стража! Я всё видел!','Ох, видел я, что он сделал!'],
-  talk:['Некогда мне.','Чего тебе?','Отстань, бродяга.','Эх, жизнь...','Не мешай работать.','Хлеб нынче дорог.','Бурчит себе под нос...'],
+  talk:['Некогда мне.','Чего тебе?','Отстань, бродяга.','Эх, жизнь...','Не мешай работать.','Хлеб нынче дорог.','Бурчит себе под нос...'],\n  social:['Слыхал, на ярмарке нынче цены подняли?','День длинный, а работа всё не кончается.','Погода к вечеру испортится, вот увидишь.','Ты слышал последние вести из соседней деревни?','После смены загляну к трактиру.','Ну, береги себя. Увидимся завтра.'],
   talkGuard:['Слушаюсь, господин стражник.','Доброго дня, служивый.','Что прикажете?'],talkLord:['Барин, чем могу служить?','Здравия, господин.','Чего изволите?'],
   talkBad:['Не подходи!','Уйди, лихой человек!','Стража-а!','Это он! Он!'],
   look:['Вор...','Гляди-ка, он...','Недобрый взгляд...','Это тот самый?'],
@@ -911,7 +919,7 @@ function createNpc(role,age,male,s,home,x,z){
   const look=genLook(age,male),id=Wd.npcs.length,child=age==='child',old=age==='old';
   const n={id,role,age,male,look,sett:s,home,x,z,y:0,yaw:rnd(0,TAU),vx:0,vz:0,spd:0,walkPh:rnd(0,6),state:'routine',task:'',stT:rnd(.5,5),path:[],
     hp:0,maxhp:0,skill:0,str:0,weapon:'fist',dead:false,ko:0,stun:0,fall:0,fallDir:1,atkT:-1,atkCd:0,hostile:false,alert:0,visT:rnd(0,.3),seesP:false,knows:null,ident:0,hurt:0,curCool:0,talkCool:rnd(0,5),
-    inv:[],mode:'',c:null,bub:null,brave:rnd(0,1),pools:0,walkSp:1.7,blind:false,sleeping:false,lod:0,dP:99};
+    inv:[],mode:'',c:null,bub:null,brave:rnd(0,1),pools:0,walkSp:1.7,blind:false,sleeping:false,lod:0,dP:99,headTurn:0,headTarget:0,gesture:false,block:false,combatPhase:'',phaseT:0,identifyCd:0};
   if(role==='guard'){n.maxhp=120;n.skill=rnd(.6,.9);n.str=rnd(.65,.9);n.walkSp=1.9}
   else if(child){n.maxhp=28;n.skill=.05;n.str=.1;n.walkSp=2.4}
   else if(old){n.maxhp=45;n.skill=.1;n.str=.2;n.walkSp=1.15}
@@ -962,7 +970,7 @@ function nextTask(n){
     routeTo(n,p.x,p.z);n.task='walk';n.stT=rnd(2,8);if(n.age==='child'&&Math.random()<.6)n.run=true;return}
   n.task='idle';n.stT=rnd(3,9);
   // болтовня с соседом
-  if(n.talkCool<=0){for(const o of s?s.npcs:[]){if(o!==n&&!o.dead&&o.ko<=0&&o.state==='routine'&&!o.path.length&&Math.hypot(o.x-n.x,o.z-n.z)<4&&o.task!=='sleep'){n.task='talk';n.talkWith=o;n.stT=rnd(4,8);n.talkCool=rnd(15,40);o.task='talk';o.talkWith=n;o.stT=n.stT;o.talkCool=rnd(15,40);break}}}
+  if(n.talkCool<=0){for(const o of s?s.npcs:[]){if(o!==n&&!o.dead&&o.ko<=0&&o.state==='routine'&&!o.path.length&&Math.hypot(o.x-n.x,o.z-n.z)<2.8&&o.task!=='sleep'){n.task='talk';n.talkWith=o;n.stT=rnd(4,8);n.chatT=rnd(.4,1.2);n.talkCool=rnd(15,40);o.task='talk';o.talkWith=n;o.stT=n.stT;o.chatT=n.chatT+rnd(.8,1.5);o.talkCool=rnd(15,40);break}}}
 }
 function routine(n,dt){
   if(n.sleeping){if(Wd.time>=n.wakeAt&&Wd.time<12)wakeNpc(n);return}
@@ -970,7 +978,7 @@ function routine(n,dt){
     if(done){n.run=false;if(n.task==='sleep'&&n.home&&n.home.beds[0]){lieDown(n,n.home.beds[0],n.home.residents.indexOf(n))}else if(n.task==='work'){n.mode='work'}else n.stT=Math.max(n.stT,rnd(1,4))}return}
   n.spd*=.8;n.stT-=dt;
   if(n.task==='work'){n.mode='work'}
-  else if((n.task==='talk'||n.task==='listen')&&n.talkWith&&!n.talkWith.dead){n.mode='talk';const o=n.talkWith;n.yaw+=clamp(angDiff(n.yaw,Math.atan2(-(o.x-n.x),-(o.z-n.z))),-dt*5,dt*5)}
+  else if((n.task==='talk'||n.task==='listen')&&n.talkWith&&!n.talkWith.dead){const o=n.talkWith,d=Math.hypot(o.x-n.x,o.z-n.z);if(d>2.6){stepToward(n,o.x,o.z,1.4,dt,2.25);n.mode='';return}n.mode='talk';n.chatT=(n.chatT||0)-dt;if(n.chatT<=0){say(n,pick(LN.social),2400);n.chatT=rnd(2.4,4.8);if(o.state==='routine'&&o.task==='talk'){o.mode='talk';o.chatT=Math.max(o.chatT||0,1.1)}}const target=Math.atan2(-(o.x-n.x),-(o.z-n.z));n.yaw+=clamp(angDiff(n.yaw,target),-dt*2.6,dt*2.6);n.headTurn=clamp(angDiff(n.yaw,target),-.35,.35)}
   else{n.mode='';n.talkWith=null}
   if(n.stT<=0){n.mode='';n.task='';n.talkWith=null;nextTask(n)}
 }
@@ -1085,6 +1093,7 @@ function reactToAttack(n){
 }
 function damageNpc(n,dmg,dir,w,byPlayer){
   if(n.dead)return;const wasKO=n.ko>0,sleep=n.sleeping;
+  if(n.block&&n.dP<2.5){const toward=(fwd(n.yaw).x*dir.x+fwd(n.yaw).z*dir.z);if(toward<-.15){dmg*=.28;n.block=false;n.stun=Math.max(n.stun,.22);n.spd=Math.max(n.spd,1.2)}}
   n.hp-=dmg;n.vx+=dir.x*w.kb*2.4;n.vz+=dir.z*w.kb*2.4;n.stun=.25+w.kb*.07;n.hurt=.3;n.atkT=-1;
   AU.hit(w.sharp?'sharp':'blunt',att(n.x,n.z,40));
   if(dmg>=10)spawnBlood(n.x,n.y+n.look.h*.7,n.z,dir,dmg,w.sharp);
@@ -1111,7 +1120,7 @@ function npcStrike(n){
 }
 function npcAttack(n){const w=WPN[n.weapon]||WPN.fist;n.atkT=0;n.atkW=n.weapon;n.atkHand=Math.random()<.5?1:0;n.atkDur=w.cd*.8+.2;n.atkHit=false;n.atkCd=w.cd+.3+Math.random()*.4;AU.swing(att(n.x,n.z,25))}
 function throwPlayer(n){
-  P.held=null;P.state='down';P.downT=2.8;P.choking=false;P.chokeAmt=0;n.held=false;n.mode='';n.hostile=true;n.blind=false;
+  P.held=null;P.state='down';P.downT=2.8;P.choking=false;P.chokeAmt=0;P.throwData={t:0,dur:.82,x:P.x,z:P.z,yaw:n.yaw};P.throwRoll=0;P.fall=1;P.fallDir=1;n.held=false;n.mode='throw';n.hostile=true;n.blind=false;n.combatPhase='throw';n.phaseT=1.05;
   say(n,'Ах ты ж, гадина!',2400,true);AU.thud(1);Game.shake=1;n.state='chase';n.lostT=0;
   if(n.role==='guard'){n.weapon=guardWeapon(n);n.nonlethal=WANT.sev<2}else n.weapon=n.mobW||(n.inv.some(i=>ITEMS[i.k].t==='weapon')?ITEMS[n.inv.find(i=>ITEMS[i.k].t==='weapon').k].w:'fist');
   setWeapon(n.c,n.weapon);crime('assault',1,n);UI.msg('Он вырвался и бросил вас на землю!','bad');
@@ -1130,13 +1139,14 @@ function nearestGuard(n){let b=null,bd=1e9;for(const g of Wd.npcs){if(g.role!=='
 function updateNpc(n,dt){
   n.dP=Math.hypot(n.x-P.x,n.z-P.z);const near=n.dP<85;n.c.root.visible=near;
   if(!near){n.lod+=dt;if(n.lod<.4)return;dt=n.lod;n.lod=0}
-  n.atkCd-=dt;n.hurt-=dt;n.curCool-=dt;n.talkCool-=dt;n.assT=(n.assT||0)-dt;
+  n.atkCd-=dt;n.hurt-=dt;n.curCool-=dt;n.talkCool-=dt;n.assT=(n.assT||0)-dt;n.identifyCd=Math.max(0,(n.identifyCd||0)-dt);
   const st=n.state;
   if(st==='dead'){if(near&&n.pools<5&&n.fall>.8){n.pT-=dt;if(n.pT<=0){n.pT=.8;n.pools++;bleedPuddle(n)}}}
   else if(st==='ko'){n.ko-=dt;if(n.ko<=0)wakeNpc(n)}
   else if(st==='held'){}
   else if(n.stun>0){n.stun-=dt}
   else aiThink(n,dt,near);
+  if(!n.dead&&!n.sleeping&&n.state==='routine'&&!n.talkWith){n.gesture=n.spd<.15&&Math.random()<.002;if(n.spd<.12&&Math.random()<dt*.055)n.headTarget=rnd(-.55,.55);else if(n.spd>.3)n.headTarget=0;n.headTurn+=(n.headTarget-n.headTurn)*Math.min(1,dt*2.2)}
   if(n.vx||n.vz){n.x+=n.vx*dt;n.z+=n.vz*dt;resolveCircle(n,.32);const k=Math.exp(-dt*7);n.vx*=k;n.vz*=k;if(Math.abs(n.vx)+Math.abs(n.vz)<.05)n.vx=n.vz=0}
   if(n.atkT>=0){n.atkT+=dt/n.atkDur;if(!n.atkHit&&n.atkT>.45){n.atkHit=true;npcStrike(n)}if(n.atkT>=1)n.atkT=-1}
   if(n.torchFire){n.c.torch.visible=Wd.night&&!n.dead;n.torchFire.lit=n.c.torch.visible}
@@ -1152,8 +1162,8 @@ function aiThink(n,dt,near){
   n.visT-=dt;
   if(n.visT<=0){n.visT=.22+Math.random()*.1;n.seesP=near&&!n.sleeping&&npcSees(n);
     if(n.seesP){n.alert=Math.min(1,n.alert+(n.dP<7?.5:.22));
-      if(WANT.level>=2&&WANT.descKnown||n.knows){const same=outfitSig()===WANT.sig,rng=same?17:5.5;
-        if(n.dP<rng){n.ident+=(same?.3:.09)*(1+(rng-n.dP)/rng)*RANKS[P.rank].supicion*(n.knows?1.6:1)*1.0;
+      if(WANT.level>=2&&WANT.descKnown||n.knows){const same=outfitSig()===WANT.sig,rng=same?17:Math.max(2.8,5.5*disguisePenalty());
+        if(n.dP<rng){n.ident+=(same?.3:.027)*(1+(rng-n.dP)/rng)*RANKS[P.rank].supicion*(n.knows?1.25:1);
           if(n.ident>=1){n.ident=0;onIdentified(n)}}}
       else if(WANT.level===1&&!guard&&n.dP<9&&n.talkCool<=0&&Math.random()<.2){n.talkCool=9;say(n,pick(LN.look),2000);n.mode='look'}
     }else{n.alert=Math.max(0,n.alert-.06);n.ident=Math.max(0,n.ident-.03)}
@@ -1192,6 +1202,8 @@ function aiThink(n,dt,near){
       if(WANT.level<2){n.state='routine';n.stT=1;break}if(WANT.level>=3&&WANT.descKnown){alertGuards();break}
       guardInvestigate(n,dt);break}
     case 'chase':{
+      n.block=false;n.lean=0;
+      if(n.combatPhase){n.phaseT-=dt;n.mode=n.combatPhase==='kick'?'kick':n.combatPhase==='throw'?'throw':n.combatPhase==='shove'?'shove':'';n.spd*=.7;n.lean=n.combatPhase==='throw'?.24:n.combatPhase==='shove'?.12:0;if(n.phaseT<=0){if(n.combatPhase==='throw'){if(Math.random()<.62){n.combatPhase='kick';n.phaseT=.55;n.mode='kick'}else{n.combatPhase='';n.state='flee';n.fleeT=5;n.hostile=false}}else if(n.combatPhase==='kick'){if(P.state==='down'&&Math.hypot(n.x-P.x,n.z-P.z)<2.1){hurtPlayer(7+n.str*5,n,WPN.fist,false);n.mode='kick';n.phaseT=.3;n.combatPhase='kickRecover'}else{n.combatPhase='';n.phaseT=0}}else if(n.combatPhase==='shove'){if(P.state==='ok'&&Math.hypot(n.x-P.x,n.z-P.z)<1.8){hurtPlayer(3+n.str*2,n,WPN.fist,false);const dx=P.x-n.x,dz=P.z-n.z,d=Math.hypot(dx,dz)||1;P.vx+=dx/d*3.8;P.vz+=dz/d*3.8;P.state='stagger';P.downT=.32}n.combatPhase='';n.mode='';n.phaseT=0}else{n.combatPhase='';n.mode='';n.phaseT=0}}if(n.combatPhase==='kickRecover'&&n.phaseT<=0)n.combatPhase='';break}
       if(P.state==='dead'||P.state==='arrested'||(guard&&WANT.level<3&&!n.hostile)){n.state='routine';n.stT=2;if(guard)setWeapon(n.c,'sword');n.weapon=guard?'sword':'fist';break}
       if(!guard&&(n.hp<n.maxhp*.3||(WANT.level===0&&!n.hostile))){n.state='flee';n.fleeT=6;break}
       n.ready=true;const w=WPN[n.weapon]||WPN.fist;
@@ -1199,15 +1211,16 @@ function aiThink(n,dt,near){
       if(n.lostT>5){if(guard){n.state='search';n.searchT=0}else{n.state='routine';n.hostile=false}break}
       n.nextNav=(n.nextNav||0)-dt;const tx=n.seesP?P.x:n.last.x,tz=n.seesP?P.z:n.last.z;
       if(n.dP>w.rng*.85||!n.seesP){
+        if(n.seesP&&n.dP<1.45&&Math.random()<dt*.75){const dx=n.x-P.x,dz=n.z-P.z,d=Math.hypot(dx,dz)||1;stepToward(n,n.x+dx/d*1.5,n.z+dz/d*1.5,2.2,dt,.25);break}
         if(n.dP>7&&losBlocked(n.x,n.z,tx,tz,.8)){if(n.nextNav<=0||!n.path.length){n.nextNav=1.2;routeTo(n,tx,tz)}followPath(n,dt,guard?5:4.2)}
         else{n.path=[];stepToward(n,tx,tz,guard?5.1:4.3,dt,w.rng*.7)}
-      }else{n.spd*=.8;n.yaw+=clamp(angDiff(n.yaw,Math.atan2(-(P.x-n.x),-(P.z-n.z))),-dt*9,dt*9)}
-      if(n.seesP&&n.dP<w.rng*.95&&n.atkCd<=0&&n.atkT<0){n.yaw=Math.atan2(-(P.x-n.x),-(P.z-n.z));npcAttack(n);if(Math.random()<.25)say(n,pick(guard?LN.chase:LN.mob),1800,true)}
+      }else{n.spd*=.8;const face=Math.atan2(-(P.x-n.x),-(P.z-n.z));n.yaw+=clamp(angDiff(n.yaw,face),-dt*5,dt*5);n.block=(P.atkT>=0&&n.dP<2.4&&Math.random()<dt*3.2);n.headTurn=clamp(angDiff(n.yaw,face),-.25,.25)}
+      if(n.seesP&&n.dP<w.rng*.95&&n.atkCd<=0&&n.atkT<0){n.yaw=Math.atan2(-(P.x-n.x),-(P.z-n.z));if(P.state==='down'&&n.dP<1.8&&Math.random()<.42){n.mode='kick';n.combatPhase='kick';n.phaseT=.6}else if(P.state==='ok'&&n.dP<1.5&&Math.random()<.2){n.mode='shove';n.combatPhase='shove';n.phaseT=.38}else if(w.rng<1.1&&n.dP<1.55&&Math.random()<.22){n.mode='throw';n.combatPhase='throw';n.phaseT=.85}else npcAttack(n);if(Math.random()<.25)say(n,pick(guard?LN.chase:LN.mob),1800,true)}
       break}
   }
 }
 function onIdentified(n){
-  n.knows=n.knows||{kind:'id',sev:WANT.sev};
+  if(n.identifyCd>0)return;n.identifyCd=10;n.knows=n.knows||{kind:'id',sev:WANT.sev};
   if(n.role==='guard'){if(WANT.level<3){say(n,'Это он! Взять!',3000,true);setLevel(3)}else alertGuards();return}
   if(WANT.level>=3&&n.age==='adult'&&n.brave>.6&&n.mobW&&n.state==='routine'){n.hostile=true;n.weapon=n.mobW;setWeapon(n.c,n.weapon);n.state='chase';n.lostT=0;n.nonlethal=false;say(n,pick(LN.mob),2500,true);return}
   if(n.state==='routine'){n.knows.done=false;startReport(n,n.knows)}
@@ -1283,7 +1296,7 @@ function updatePlayer(dt){
   if(P.state==='dead'||P.state==='arrested'){P.spd=0;P.mode='';return}
   P.hurtT-=dt;P.regenT=(P.regenT||0)-dt;P.atkCd-=dt;
   if(P.state==='wake'){P.wakeT+=dt;P.mode='';if(P.wakeT>2.8)P.state='ok';return}
-  if(P.state==='down'||P.state==='stagger'){P.downT-=dt;if(P.downT<=0)P.state='ok'}
+  if(P.state==='down'||P.state==='stagger'){P.downT-=dt;if(P.throwData){const q=P.throwData;q.t+=dt;const a=clamp(q.t/q.dur,0,1),dir=fwd(q.yaw);P.x=q.x+dir.x*(1.15*a);P.z=q.z+dir.z*(1.15*a);resolveCircle(P,.34);P.x=clamp(P.x,-HALF+4,HALF-4);P.z=clamp(P.z,-HALF+4,HALF-4);P.yaw=q.yaw;P.throwHeight=Math.sin(a*Math.PI)*.62;P.throwRoll=Math.sin(a*Math.PI)*.4;if(a>=1)P.throwData=null}else{P.throwHeight=0;P.throwRoll*=Math.max(0,1-dt*3)}if(P.downT<=0){P.state='ok';P.fall=0;P.throwHeight=0;P.throwRoll=0}}
   const free=P.state==='ok'||P.state==='grab';
   let ax,az;if(Input.joyOn){ax=Input.jx;az=Input.jy}else{ax=(Input.keys.KeyD?1:0)-(Input.keys.KeyA?1:0);az=(Input.keys.KeyW?1:0)-(Input.keys.KeyS?1:0)}
   let mag=Math.hypot(ax,az);if(mag>1){ax/=mag;az/=mag;mag=1}if(!free){ax=az=0;mag=0}
@@ -1308,7 +1321,7 @@ function updatePlayer(dt){
   // атака
   if(free&&P.state==='ok'&&(Input.atkQ||Input.atk))playerAttack();Input.atkQ=false;
   if(P.atkT>=0){P.atkT+=dt/P.atkDur;if(!P.atkHit&&P.atkT>.45){P.atkHit=true;playerHit()}if(P.atkT>=1)P.atkT=-1}
-  P.mode=P.held?'grab':'';updateHeld(dt);
+  P.talkT=Math.max(0,(P.talkT||0)-dt);P.mode=P.held?'grab':P.talkT>0?'talk':'';updateHeld(dt);
   // вход в чужие дома
   const h=P.inHouse;if(h!==P.lastHouse){if(h&&!h.home&&h.type!=='barn'&&(h.door.wasLocked||Wd.night))crime('trespass',0,null);P.lastHouse=h}
   // E: удерживание
@@ -1350,7 +1363,7 @@ function handleE(){
   }
 }
 function talkTo(n){
-  n.yaw=Math.atan2(-(P.x-n.x),-(P.z-n.z));n.mode='look';
+  n.yaw=Math.atan2(-(P.x-n.x),-(P.z-n.z));n.mode='talk';P.talkT=2.4;P.talkTarget=n;
   let t;if(n.role==='guard')t=WANT.level>=1?pick(LN.talkBad):P.rank==='guard'?pick(LN.talkGuard):'Проходи, не задерживайся.';
   else if(WANT.level>=2||(n.knows&&n.knows.sev>=1))t=pick(LN.talkBad);else if(P.rank==='landlord')t=pick(LN.talkLord);else if(P.rank==='guard')t=pick(LN.talkGuard);else t=pick(LN.talk);
   say(n,t,2400);if(WANT.level>=1&&n.role!=='guard'&&n.age==='adult'&&Math.random()<.5){n.state='flee';n.fleeT=3}
@@ -1364,17 +1377,17 @@ function useBed(h){
 function updateCamera(dt){
   const f=fwd(P.yaw),rx=Math.cos(P.yaw),rz=-Math.sin(P.yaw);let eyeT=eyeH(),rollT=0,pitch=P.pitch;
   if(P.state==='wake'){const k=smooth(0,2.6,P.wakeT);eyeT=lerp(.4,eyeT,k);pitch=lerp(1.25,P.pitch,k);rollT=(1-k)*.25}
-  else if(P.state==='down'){eyeT=.32;rollT=1.0;pitch=Math.min(P.pitch,.2)}
+  else if(P.state==='down'){eyeT=.32;rollT=1.0+(P.throwRoll||0);pitch=Math.min(P.pitch,.2)}
   else if(P.state==='dead'){eyeT=.25;rollT=1.4}
   P.eyeC=P.eyeC===undefined?eyeT:P.eyeC+(eyeT-P.eyeC)*Math.min(1,dt*(P.state==='down'?14:8));P.rollC=(P.rollC||0)+(rollT-(P.rollC||0))*Math.min(1,dt*6);
   const spdF=clamp(P.spd/3,0,1.4),bob=Math.sin(P.walkPh*2)*.034*spdF*(1-P.crouchF*.4),sway=Math.cos(P.walkPh)*.018*spdF;
-  camera.position.set(P.x+f.x*.14+rx*sway,P.y+P.eyeC+bob,P.z+f.z*.14+rz*sway);
+  camera.position.set(P.x+f.x*.14+rx*sway,P.y+P.eyeC+bob+(P.throwHeight||0),P.z+f.z*.14+rz*sway);
   const sh=Game.shake;Game.shake=Math.max(0,sh-dt*2.6);
   camera.rotation.set(pitch+(Math.random()-.5)*sh*.06,P.yaw+(Math.random()-.5)*sh*.06,P.rollC-(P.vx*rx+P.vz*rz)*.006+(Math.random()-.5)*sh*.04);
   const fovT=P.running?79:72;P.fov+=(fovT-P.fov)*Math.min(1,dt*5);if(Math.abs(camera.fov-P.fov)>.05){camera.fov=P.fov;camera.updateProjectionMatrix()}
   // тело игрока
-  P.c.root.visible=P.state==='ok'||P.state==='grab'||P.state==='stagger';P.hangArms=false;
-  P.ready=true;P.atkT=P.atkT;animChar(P,dt,true);
+  P.c.root.visible=P.state==='ok'||P.state==='grab'||P.state==='stagger'||P.state==='down';P.hangArms=false;
+  P.ready=true;P.atkT=P.atkT;P.fall=P.state==='down'?1:0;P.fallDir=1;animChar(P,dt,true);
 }
 
 /* ============================================================
@@ -1597,8 +1610,8 @@ function loop(now){
   requestAnimationFrame(loop);
   let dt=Math.min(.05,(now-lastT)/1000);lastT=now;
   if(Game.state==='play'&&Game.ready){
-    if(!Game.paused){if(Game.hitstop>0){Game.hitstop-=dt;dt*=.12}update(dt)}
-    skyFollow();renderer.render(scene,camera);
+    if(!Game.paused){if(Game.hitstop>0){Game.hitstop-=dt;dt*=.12}try{update(dt)}catch(err){console.error('Frame update recovered:',err);Game.paused=false}}
+    try{skyFollow();renderer.render(scene,camera)}catch(err){console.error('Render recovered:',err)}
   }
 }
 requestAnimationFrame(loop);
