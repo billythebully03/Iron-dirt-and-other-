@@ -721,6 +721,21 @@ function setWeapon(c,key){
   if(c.wpn){c.hR.remove(c.wpn);c.wpn=null}if(!key||key==='fist')return;
   const w=weaponMesh(key);w.rotation.x=-1.1;w.position.y=-.05;c.hR.add(w);c.wpn=w;
 }
+// A small articulated ragdoll simulation for the existing box-skeleton. The joint
+// impulses damp into a relaxed pose; no physics engine or world-generation changes.
+const RAG_JOINTS=['lx','rx','rsx','rex','lsx','lex','tx','tz','hx','hy'];
+function startRagdoll(n){
+  const rest={lx:.55,rx:-.38,rsx:1.55,rex:.48,lsx:1.28,lex:.62,tx:-.12,tz:0,hx:.34,hy:.08},pose={},vel={};
+  for(const k of RAG_JOINTS){pose[k]=Number.isFinite(n.c.cur[k])?n.c.cur[k]:rest[k];vel[k]=rnd(-2.4,2.4)}
+  n.rag={pose,vel,rest,t:0};n.ragRollV=rnd(-1.5,1.5);
+}
+function stepRagdoll(n,dt){
+  if(!n.rag)startRagdoll(n);let remain=Math.min(dt,.5);
+  while(remain>0){const h=Math.min(.025,remain);remain-=h;n.rag.t+=h;
+    for(const k of RAG_JOINTS){const p=n.rag.pose,v=n.rag.vel,target=n.rag.rest[k];v[k]+=((target-p[k])*5-v[k]*3.2)*h;p[k]=clamp(p[k]+v[k]*h,-2.4,2.4)}
+    n.ragRollV+=(-n.ragRoll*5-n.ragRollV*3.2)*h;n.ragRoll+=n.ragRollV*h;
+  }
+}
 // Анимация: позы сглаживаются; n — сущность (игрок или NPC)
 function animChar(n,dt,fp){
   const c=n.c;if(!c)return;const T=n.animT=(n.animT||0)+dt,limp=n.state==='dead'||n.state==='ko',sp=limp?0:(n.spd||0),wp=n.walkPh||0,style=n.walkStyle||'normal';
@@ -741,7 +756,7 @@ function animChar(n,dt,fp){
   else if(n.mode==='grab'){p.rsx=1.7;p.rex=.8;p.rsz=.18;p.lsx=1.65;p.lex=.85;p.lsz=-.18}
   else if(n.mode==='look'){p.hy=n.lookY||0}
   if(n.block){p.rsx=1.45;p.rex=1.75;p.rsz=-.3;p.lsx=1.3;p.lex=1.9;p.lsz=.32}
-  if(limp){const wob=Math.sin((n.ragT||0)*18+(n.ragSeed||0))*Math.exp(-(n.ragT||0)*4)*.18;p.lx=.55+wob;p.rx=-.38-wob*.6;p.rsx=1.8+wob;p.rex=.5;p.lsx=1.35-wob;p.lex=.62;p.tx=-.12+wob*.25;p.tz=n.ragRoll||0;p.hx=.35+wob;p.hy=.12}
+  if(limp&&n.rag)Object.assign(p,n.rag.pose);else if(limp){p.lx=.55;p.rx=-.38;p.rsx=1.55;p.rex=.48;p.lsx=1.28;p.lex=.62;p.tx=-.12;p.hx=.34}
   if(running&&!limp){p.tx-=.12;p.rsx+=sw*.22;p.lsx-=sw*.22}
   let fast=limp?15:10;
   if(n.atkT>=0){fast=26;const a=n.atkT,wk=n.atkW||'fist',h=n.atkHand||0;
@@ -921,7 +936,7 @@ function createNpc(role,age,male,s,home,x,z){
   const look=genLook(age,male),id=Wd.npcs.length,child=age==='child',old=age==='old';
   const n={id,role,age,male,look,sett:s,home,x,z,y:0,yaw:rnd(0,TAU),vx:0,vz:0,spd:0,walkPh:rnd(0,6),state:'routine',task:'',stT:rnd(.5,5),path:[],
     hp:0,maxhp:0,skill:0,str:0,weapon:'fist',dead:false,ko:0,stun:0,fall:0,fallDir:1,atkT:-1,atkCd:0,hostile:false,alert:0,visT:rnd(0,.3),seesP:false,knows:null,ident:0,hurt:0,curCool:0,talkCool:rnd(0,5),
-    inv:[],mode:'',c:null,bub:null,brave:rnd(0,1),pools:0,walkSp:1.7,blind:false,sleeping:false,lod:0,dP:99,identifyCd:0,headTurn:0,chatT:0,blockT:0,blockCd:0,retreatT:0,throwPoseT:0,atkKind:'strike',walkStyle:age==='child'?'child':age==='old'?'old':role==='guard'?'guard':pick(['normal','normal','normal','brisk'])};
+    inv:[],mode:'',c:null,bub:null,brave:rnd(0,1),pools:0,walkSp:1.7,blind:false,sleeping:false,lod:0,dP:99,identifyCd:0,headTurn:0,chatT:0,blockT:0,blockCd:0,retreatT:0,throwPoseT:0,atkKind:'strike',walkStyle:age==='child'?'child':age==='old'?'old':role==='guard'?'guard':pick(['normal','normal','normal','brisk']),attention:role==='guard'?.88:age==='child'?.62:rnd(.12,.42),socialDrive:age==='child'?.78:rnd(.2,.75),lastRoutineGoal:null};
   if(role==='guard'){n.maxhp=120;n.skill=rnd(.6,.9);n.str=rnd(.65,.9);n.walkSp=1.9}
   else if(child){n.maxhp=28;n.skill=.05;n.str=.1;n.walkSp=2.4}
   else if(old){n.maxhp=45;n.skill=.1;n.str=.2;n.walkSp=1.15}
@@ -939,13 +954,13 @@ function createNpc(role,age,male,s,home,x,z){
 }
 function spawnPopulation(phase){
   for(const s of Wd.sett){
-    if(phase==='guards'){const ng=s.type==='Село'?6:s.type==='Деревня'?4:2;
+    if(phase==='guards'){const ng=3+(chance(.22)?1:0)+(chance(.06)?1:0);
       for(let i=0;i<ng;i++){const p=netProj(s,s.x+rnd(-s.len,s.len),s.z);createNpc('guard','adult',true,s,null,p.x+rnd(-1,1),p.z+rnd(-1,1))}continue}
     for(const h of s.houses){
       if(h.type==='barn')continue;
       const list=[];
-      if(h.type==='manor'){list.push(['landlord','adult',true],['peasant','adult',false]);if(chance(.5))list.push(['peasant','adult',true])}
-      else{list.push(['peasant','adult',chance(.6)]);if(chance(.55))list.push(['peasant',pick(['adult','adult','old']),chance(.4)]);if(chance(.45))list.push(['peasant','child',chance(.5)])}
+      if(h.type==='manor'){list.push(['landlord','adult',true],['peasant','adult',false]);if(chance(.18))list.push(['peasant','adult',true])}
+      else{list.push(['peasant','adult',chance(.6)]);if(chance(.56))list.push(['peasant',pick(['adult','adult','old']),chance(.4)]);if(chance(.16)||list.length===2&&chance(.14))list.push(['peasant','child',chance(.5)])}
       for(const [r,a,m] of list){const o=h.outPt,n=createNpc(r,a,m,s,h,o.x+rnd(-1,1),o.z+rnd(-.6,.6));n.stT=rnd(.2,6);h.residents.push(n)}
     }
   }
@@ -953,9 +968,17 @@ function spawnPopulation(phase){
 function lieDown(n,bed,idx){
   n.sleeping=true;n.task='sleep';n.path=[];n.x=bed.x+(idx%2?.2:-.2)*Math.cos(n.home.rot);n.z=bed.z-(idx%2?.2:-.2)*Math.sin(n.home.rot);n.yaw=n.home.rot+Math.PI;n.fallDir=1;n.wakeAt=5.3+Math.random()*1.2;n.mode='';
 }
-function wakeNpc(n){if(n.state==='ko'){n.state='routine';n.ko=0;n.hp=Math.max(n.hp,n.maxhp*.3);n.stT=2;n.task='';n.blind=false;n.knows=null;n.path=[];const i=Wd.bodies.indexOf(n);if(i>=0)Wd.bodies.splice(i,1);n.reported=false;if(n.hostile&&n.role!=='guard')n.state='flee',n.fleeT=6;return}
+function wakeNpc(n){if(n.state==='ko'){n.state='routine';n.ko=0;n.rag=null;n.ragRoll=0;n.ragT=0;n.hp=Math.max(n.hp,n.maxhp*.3);n.stT=2;n.task='';n.blind=false;n.knows=null;n.path=[];const i=Wd.bodies.indexOf(n);if(i>=0)Wd.bodies.splice(i,1);n.reported=false;if(n.hostile&&n.role!=='guard')n.state='flee',n.fleeT=6;return}
   if(n.sleeping){n.sleeping=false;n.fall=0;const b=n.home&&n.home.beds[0];if(b){n.x=b.stand.x;n.z=b.stand.z}n.task='';n.stT=1.5}}
 Wd.bodies=[];
+function pickNearPeer(n,predicate,maxD=Infinity){
+  const peers=(n.sett?.npcs||[]).filter(o=>o!==n&&predicate(o)).map(o=>({o,d:Math.hypot(o.x-n.x,o.z-n.z)})).filter(x=>x.d<maxD).sort((a,b)=>a.d-b.d).slice(0,3);
+  return peers.length?pick(peers).o:null;
+}
+function routeRoutine(n,x,z){
+  if(n.lastRoutineGoal&&Math.hypot(x-n.lastRoutineGoal.x,z-n.lastRoutineGoal.z)<5){const a=rnd(0,TAU),d=rnd(4,9);x+=Math.cos(a)*d;z+=Math.sin(a)*d}
+  n.lastRoutineGoal={x,z};routeTo(n,x,z);
+}
 function nextTask(n){
   const t=Wd.time,night=t>=21.2||t<5.3,eve=t>=19&&t<21.2,s=n.sett;
   if(n.role==='guard'){
@@ -967,14 +990,14 @@ function nextTask(n){
   if(night&&n.home&&n.home.beds.length){const b=n.home.beds[0];routeTo(n,b.stand.x,b.stand.z);n.task='sleep';return}
   if(eve&&n.home&&Math.random()<.5){routeTo(n,n.home.inPt.x,n.home.inPt.z);n.task='idle';n.stT=rnd(10,25);return}
   const r=Math.random();
-  if(n.age==='child'&&t>7&&t<19&&r<.22&&s){const friend=s.npcs.find(o=>o!==n&&o.age==='child'&&!o.dead&&o.ko<=0&&!o.sleeping&&o.state==='routine'&&!o.talkWith&&Math.hypot(o.x-n.x,o.z-n.z)<7);if(friend){const dur=rnd(5,9);n.task=friend.task='play';n.talkWith=friend;friend.talkWith=n;n.stT=friend.stT=dur;n.playT=friend.playT=dur;return}}
-  if(n.age==='adult'&&n.role==='peasant'&&n.talkCool<=0&&s&&Math.random()<.018){const peer=s.npcs.find(o=>o!==n&&o.age==='adult'&&o.role==='peasant'&&!o.dead&&o.ko<=0&&o.state==='routine'&&!o.path.length&&!o.talkWith&&Math.hypot(o.x-n.x,o.z-n.z)<3);if(peer){const scuffle=chance(.3),dur=scuffle?2.6:3.8;n.task=peer.task=scuffle?'scuffle':'argue';n.talkWith=peer;peer.talkWith=n;n.socialRole='initiator';peer.socialRole='responder';n.socialT=peer.socialT=dur;n.socialHit=false;n.socialSaid=false;n.stT=peer.stT=dur;n.talkCool=peer.talkCool=rnd(25,50);return}}
+  if(n.age==='child'&&t>7&&t<19&&r<.22&&s){const friend=pickNearPeer(n,o=>o.age==='child'&&!o.dead&&o.ko<=0&&!o.sleeping&&o.state==='routine'&&!o.talkWith,7);if(friend){const dur=rnd(5,9);n.task=friend.task='play';n.talkWith=friend;friend.talkWith=n;n.stT=friend.stT=dur;n.playT=friend.playT=dur;return}}
+  if(n.age==='adult'&&n.role==='peasant'&&n.talkCool<=0&&s&&Math.random()<.018){const peer=pickNearPeer(n,o=>o.age==='adult'&&o.role==='peasant'&&!o.dead&&o.ko<=0&&o.state==='routine'&&!o.path.length&&!o.talkWith,3);if(peer){const scuffle=chance(.3),dur=scuffle?2.6:3.8;n.task=peer.task=scuffle?'scuffle':'argue';n.talkWith=peer;peer.talkWith=n;n.socialRole='initiator';peer.socialRole='responder';n.socialT=peer.socialT=dur;n.socialHit=false;n.socialSaid=false;n.stT=peer.stT=dur;n.talkCool=peer.talkCool=rnd(25,50);return}}
   if(n.age==='adult'&&n.role==='peasant'&&s&&t>6&&t<18.5){if(r<.42&&s.fields.length){const f=pick(s.fields);routeTo(n,rnd(f.x0+1,f.x1-1),rnd(f.z0+1,f.z1-1));n.workType='garden';n.task='work';n.stT=rnd(12,26);return}if(r<.49&&n.home){routeTo(n,n.home.outPt.x+rnd(-.35,.35),n.home.outPt.z+rnd(-.35,.35));n.workType='repair';n.task='work';n.stT=rnd(7,15);return}if(r<.55&&n.home){routeTo(n,n.home.outPt.x+rnd(-1,1),n.home.outPt.z+rnd(-1,1));n.workType=chance(.55)?'carry':'sweep';n.task='work';n.stT=rnd(6,12);return}}
-  if(r<.78&&s){const p=Math.random()<.35&&s.cross?{x:s.x+rnd(-2,2),z:s.z+rnd(-s.lenH+6,s.lenH-6)}:{x:s.x+rnd(-s.lenH+4,s.lenH-4),z:s.z+rnd(-2,2)};
-    routeTo(n,p.x,p.z);n.task='walk';n.stT=rnd(2,8);if(n.age==='child'&&Math.random()<.6)n.run=true;return}
+  if(r<.78&&s){const choice=Math.random();let p;if(choice<.16)p={x:s.wellP.x+rnd(-2,2),z:s.wellP.z+rnd(-2,2)};else if(choice<.3)p={x:s.fireP.x+rnd(-2,2),z:s.fireP.z+rnd(-2,2)};else if(choice<.45&&s.cross)p={x:s.x+rnd(-2,2),z:s.z+rnd(-s.lenH+6,s.lenH-6)};else p={x:s.x+rnd(-s.lenH+4,s.lenH-4),z:s.z+rnd(-2,2)};
+    routeRoutine(n,p.x,p.z);n.task='walk';n.stT=rnd(2,8);if(n.age==='child'&&Math.random()<.6)n.run=true;return}
   n.task='idle';n.stT=rnd(3,9);
   // болтовня с соседом
-  if(n.talkCool<=0){for(const o of s?s.npcs:[]){if(o!==n&&!o.dead&&o.ko<=0&&o.state==='routine'&&!o.path.length&&Math.hypot(o.x-n.x,o.z-n.z)<4&&o.task!=='sleep'){n.task='talk';n.talkWith=o;n.stT=rnd(4,8);n.chatT=rnd(.3,1);n.talkCool=rnd(15,40);o.task='talk';o.talkWith=n;o.stT=n.stT;o.chatT=n.chatT+rnd(1,1.8);o.talkCool=rnd(15,40);break}}}
+  if(n.talkCool<=0&&Math.random()<(n.socialDrive||.4)){const o=pickNearPeer(n,o=>!o.dead&&o.ko<=0&&o.state==='routine'&&!o.path.length&&!o.talkWith&&o.task!=='sleep',4);if(o){n.task='talk';n.talkWith=o;n.stT=rnd(4,8);n.chatT=rnd(.3,1);n.talkCool=rnd(15,40);o.task='talk';o.talkWith=n;o.stT=n.stT;o.chatT=n.chatT+rnd(1,1.8);o.talkCool=rnd(15,40)}}
 }
 function routine(n,dt){
   if(n.sleeping){if(Wd.time>=n.wakeAt&&Wd.time<12)wakeNpc(n);return}
@@ -1080,12 +1103,12 @@ function playerDie(){
    14. БОЙ
    ============================================================ */
 function killNpc(n,byPlayer){
-  if(n.dead)return;n.dead=true;n.state='dead';n.ko=0;n.hostile=false;n.mode='';n.atkT=-1;n.sleeping=false;n.fallDir=Math.random()<.7?1:-1;n.ragT=0;n.ragSeed=rnd(0,TAU);n.ragRoll=rnd(-.32,.32);n.spd=0;n.pools=0;n.pT=0;
+  if(n.dead)return;n.dead=true;n.state='dead';n.ko=0;n.hostile=false;n.mode='';n.atkT=-1;n.sleeping=false;n.fallDir=Math.random()<.7?1:-1;n.ragT=0;n.ragRoll=rnd(-.32,.32);n.spd=0;startRagdoll(n);n.pools=0;n.pT=0;
   if(P.held===n){P.held=null;P.state='ok'}if(n.torchFire)n.torchFire.lit=false;
   if(!Wd.bodies.includes(n))Wd.bodies.push(n);AU.thud(att(n.x,n.z,30));if(n.bub){n.bub.el.remove();BUB.list.splice(BUB.list.indexOf(n),1);n.bub=null}
 }
 function knockOut(n,t){
-  n.state='ko';n.ko=t;n.mode='';n.atkT=-1;n.fallDir=Math.random()<.7?1:-1;n.ragT=0;n.ragSeed=rnd(0,TAU);n.ragRoll=rnd(-.32,.32);n.spd=0;n.sleeping=false;n.path=[];
+  n.state='ko';n.ko=t;n.mode='';n.atkT=-1;n.fallDir=Math.random()<.7?1:-1;n.ragT=0;n.ragRoll=rnd(-.32,.32);n.spd=0;startRagdoll(n);n.sleeping=false;n.path=[];
   if(!Wd.bodies.includes(n))Wd.bodies.push(n);n.reported=false;AU.thud(att(n.x,n.z,30)*.7);
 }
 function reactToAttack(n){
@@ -1145,8 +1168,8 @@ function updateNpc(n,dt){
   if(!near){n.lod+=dt;if(n.lod<.4)return;dt=n.lod;n.lod=0}
   n.atkCd-=dt;n.hurt-=dt;n.curCool-=dt;n.talkCool-=dt;n.assT=(n.assT||0)-dt;n.identifyCd=Math.max(0,n.identifyCd-dt);n.blockCd=Math.max(0,n.blockCd-dt);n.blockT=Math.max(0,n.blockT-dt);n.block=n.blockT>0;n.retreatT=Math.max(0,n.retreatT-dt);n.throwPoseT=Math.max(0,n.throwPoseT-dt);if(n.throwPoseT<=0&&n.mode==='throw')n.mode='';
   const st=n.state;
-  if(st==='dead'){n.ragT=(n.ragT||0)+dt;n.spd*=Math.exp(-dt*8);if(near&&n.pools<5&&n.fall>.8){n.pT-=dt;if(n.pT<=0){n.pT=.8;n.pools++;bleedPuddle(n)}}}
-  else if(st==='ko'){n.ko-=dt;n.ragT=(n.ragT||0)+dt;n.spd*=Math.exp(-dt*8);if(n.ko<=0)wakeNpc(n)}
+  if(st==='dead'){stepRagdoll(n,dt);n.ragT=(n.ragT||0)+dt;n.spd*=Math.exp(-dt*8);if(near&&n.pools<5&&n.fall>.8){n.pT-=dt;if(n.pT<=0){n.pT=.8;n.pools++;bleedPuddle(n)}}}
+  else if(st==='ko'){n.ko-=dt;stepRagdoll(n,dt);n.ragT=(n.ragT||0)+dt;n.spd*=Math.exp(-dt*8);if(n.ko<=0)wakeNpc(n)}
   else if(st==='held'){}
   else if(n.stun>0){n.stun-=dt}
   else aiThink(n,dt,near);
@@ -1168,7 +1191,7 @@ function aiThink(n,dt,near){
       if(WANT.level>=2&&WANT.descKnown||n.knows){const same=outfitSig()===WANT.sig,rng=same?17:4.2;
         if(n.dP<rng){n.ident+=(same?.3:.035)*(1+(rng-n.dP)/rng)*RANKS[P.rank].supicion*(n.knows?1.2:1);
           if(n.ident>=1){n.ident=0;onIdentified(n)}}}
-      else if(WANT.level===1&&!guard&&n.dP<9&&n.talkCool<=0&&Math.random()<.2){n.talkCool=9;say(n,pick(LN.look),2000);n.mode='look'}
+      else if(WANT.level===1&&!guard&&n.dP<9&&n.talkCool<=0&&Math.random()<.08*(n.attention||.25)){n.talkCool=9;say(n,pick(LN.look),2000);n.mode='look'}
     }else{n.alert=Math.max(0,n.alert-.06);n.ident=Math.max(0,n.ident-.03)}
     // обнаружение тел
     if(near&&Wd.bodies.length&&(n.state==='routine'||n.state==='curious')&&!n.sleeping){for(const b of Wd.bodies){if(b.reported||b===n)continue;const d=Math.hypot(b.x-n.x,b.z-n.z);if(d>13)continue;const f=fwd(n.yaw);if((f.x*(b.x-n.x)+f.z*(b.z-n.z))/Math.max(d,.1)<.3&&d>3)continue;if(losBlocked(n.x,n.z,b.x,b.z,.9))continue;
