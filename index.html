@@ -723,22 +723,27 @@ function setWeapon(c,key){
 }
 // Анимация: позы сглаживаются; n — сущность (игрок или NPC)
 function animChar(n,dt,fp){
-  const c=n.c;if(!c)return;const T=n.animT=(n.animT||0)+dt,sp=n.spd||0,wp=n.walkPh||0;
-  const sw=Math.sin(wp)*clamp(sp/2.6,0,1.35);
+  const c=n.c;if(!c)return;const T=n.animT=(n.animT||0)+dt,limp=n.state==='dead'||n.state==='ko',sp=limp?0:(n.spd||0),wp=n.walkPh||0,style=n.walkStyle||'normal';
+  const freq=style==='child'?1.28:style==='old'?.78:style==='guard'?1.08:style==='brisk'?1.18:1,amp=style==='child'?1.08:style==='old'?.58:style==='guard'?.72:style==='brisk'?.96:.86,running=!limp&&(n.run||n.state==='flee'||n.state==='chase'&&sp>3.2);
+  const sw=Math.sin(wp*freq+(style==='child'?.35:0))*clamp(sp/2.6,0,1.35)*amp*(running?1.22:1);
   let p={lx:sw*.85,rx:-sw*.85,rsx:.05-sw*.1,rex:.12,rsz:.07,lsx:.05+sw*.1,lex:.12,lsz:-.07,tx:c.baseLean,ty:0,tz:0,hx:-c.baseLean*.8,hy:0};
   if(n.hangArms!==false&&(sp>.2))p.rsx=sw*.55+.05,p.lsx=-sw*.55+.05;
   const ready=fp||n.ready;
   if(ready){const bob=Math.sin(wp*2)*.04*clamp(sp/3,0,1.3);p.rsx=.95+bob;p.rex=1.35;p.rsz=.14;p.lsx=.85+bob;p.lex=1.45;p.lsz=-.16}
   if(n.mode==='talk'){p.rsx=.8+Math.sin(T*3)*.4;p.rex=1.2+Math.sin(T*4.2)*.35;p.lsx=.3+Math.sin(T*2.4+1)*.2;p.lex=.8;p.hy=Math.sin(T*1.3)*.3;p.tx+=Math.sin(T*1.7)*.035}
+  else if(n.mode==='argue'){p.rsx=1.15+Math.sin(T*8)*.22;p.rex=.75;p.lsx=1.25+Math.sin(T*7+1)*.18;p.lex=.7;p.tx=-.08;p.hy=Math.sin(T*5)*.12}
+  else if(n.mode==='play'){p.rsx=.25+Math.sin(T*5)*.5;p.lsx=-.2-Math.sin(T*5)*.5;p.rex=.35;p.lex=.35;p.tx=-.08+Math.sin(T*8)*.05;p.tz=Math.sin(T*4)*.08}
   else if(n.mode==='throw'){p.tx=-.5;p.rsx=1.1;p.rex=.65;p.lsx=1.25;p.lex=.55}
   else if(n.mode==='kick'){p.tx=-.16;p.rx=-.95;p.lx=.55;p.rsx=.45;p.lsx=.45}
   else if(n.mode==='shove'){p.tx=-.3;p.rsx=1.8;p.rex=.2;p.lsx=1.75;p.lex=.2}
-  else if(n.mode==='work'){p.tx=-.85+Math.sin(T*3)*.12;p.hx=.7;p.rsx=.5;p.rex=.2;p.lsx=.5;p.lex=.2;p.lx=0;p.rx=0}
+  else if(n.mode==='work'){const q=T*4;if(n.workType==='repair'){p.tx=-.42+Math.sin(q)*.08;p.rsx=.15+Math.max(0,Math.sin(q))*1.25;p.rex=.45+Math.max(0,Math.sin(q+1))* .45;p.lsx=.45;p.lex=.3;p.lx=0;p.rx=0}else if(n.workType==='carry'){p.tx=-.18;p.rsx=.5;p.lsx=.5;p.rex=.12;p.lex=.12;p.lx=0;p.rx=0}else if(n.workType==='sweep'){p.tx=-.25;p.tz=Math.sin(q)*.12;p.rsx=.45+Math.sin(q)*.3;p.lsx=.45-Math.sin(q)*.3;p.rex=.35;p.lex=.35;p.lx=0;p.rx=0}else{p.tx=-.72+Math.sin(q)*.1;p.hx=.45+Math.sin(q)*.18;p.rsx=.45+Math.sin(q)*.7;p.rex=.35;p.lsx=.65-Math.sin(q)*.25;p.lex=.4;p.lx=Math.sin(q)*.08;p.rx=-Math.sin(q)*.08}}
   else if(n.mode==='hold'){const s=n.struggle?Math.sin(T*16):0;p.rsx=1.7+s*.4;p.rex=.5;p.lsx=1.6-s*.4;p.lex=.6;p.rsz=.5;p.lsz=-.5;p.tx=.3;p.hx=-.2;p.lx=.2;p.rx=.1}
   else if(n.mode==='grab'){p.rsx=1.7;p.rex=.8;p.rsz=.18;p.lsx=1.65;p.lex=.85;p.lsz=-.18}
   else if(n.mode==='look'){p.hy=n.lookY||0}
   if(n.block){p.rsx=1.45;p.rex=1.75;p.rsz=-.3;p.lsx=1.3;p.lex=1.9;p.lsz=.32}
-  let fast=10;
+  if(limp){const wob=Math.sin((n.ragT||0)*18+(n.ragSeed||0))*Math.exp(-(n.ragT||0)*4)*.18;p.lx=.55+wob;p.rx=-.38-wob*.6;p.rsx=1.8+wob;p.rex=.5;p.lsx=1.35-wob;p.lex=.62;p.tx=-.12+wob*.25;p.tz=n.ragRoll||0;p.hx=.35+wob;p.hy=.12}
+  if(running&&!limp){p.tx-=.12;p.rsx+=sw*.22;p.lsx-=sw*.22}
+  let fast=limp?15:10;
   if(n.atkT>=0){fast=26;const a=n.atkT,wk=n.atkW||'fist',h=n.atkHand||0;
     const set=(sx,ex,sz,ty)=>{if(wk==='fist'&&h){p.lsx=sx;p.lex=ex;p.lsz=-sz}else{p.rsx=sx;p.rex=ex;p.rsz=sz}p.ty=ty};
     if(wk==='fist'){if(a<.3)set(lerp(.9,1.1,a/.3),2.4,.2,.2);else if(a<.55)set(1.55,.12,.05,-.3);else set(.95,1.4,.14,0)}
@@ -751,7 +756,7 @@ function animChar(n,dt,fp){
   c.tp.rotation.set(cu.tx,cu.ty,cu.tz);c.hp.rotation.set(cu.hx,cu.hy+(n.headTurn||0),0);
   // корень: падение, сон, захват
   const r=c.root;r.position.set(n.x,n.y,n.z);if(fp)r.rotation.y=n.yaw;else r.rotation.y+=angDiff(r.rotation.y,n.yaw)*Math.min(1,dt*8);
-  const f=n.fall||0;let rx=f*(n.fallDir||1)*Math.PI/2;r.rotation.x=rx;r.position.y=n.y+Math.abs(f)*.13;
+  const f=n.fall||0;let rx=f*(n.fallDir||1)*Math.PI/2;r.rotation.x=rx;r.rotation.z=limp?(n.ragRoll||0)*Math.min(1,(n.ragT||0)*8):0;r.position.y=n.y+Math.abs(f)*.13;
   if(n.mode==='hold')r.rotation.x=.32;
   r.scale.y=1-(n.crouchF||0)*.3;
 }
@@ -860,7 +865,7 @@ const LN={
   shout:['Помогите!','Убивают!','Стража!!','Грабят!','Спасите!'],
   report:['Господин стражник! Там злодей!','Стража! Я всё видел!','Ох, видел я, что он сделал!'],
   talk:['Некогда мне.','Чего тебе?','Отстань, бродяга.','Эх, жизнь...','Не мешай работать.','Хлеб нынче дорог.','Бурчит себе под нос...'],
-  social:['Слыхал, на ярмарке цены подняли?','Работы нынче больше, чем светлого времени.','К вечеру, глядишь, дождь пойдёт.','Из соседней деревни вести какие-нибудь есть?','После смены загляну к трактиру.','Ну, береги себя. Увидимся.'],
+  social:['Слыхал, на ярмарке цены подняли?','Работы нынче больше, чем светлого времени.','К вечеру, глядишь, дождь пойдёт.','Из соседней деревни вести какие-нибудь есть?','После смены загляну к трактиру.','Ну, береги себя. Увидимся.'],\n  quarrel:['Сам-то на себя посмотри!','Не указывай мне, как жить!','Опять ты за своё?','Хватит спорить, люди смотрят.'],
   talkGuard:['Слушаюсь, господин стражник.','Доброго дня, служивый.','Что прикажете?'],talkLord:['Барин, чем могу служить?','Здравия, господин.','Чего изволите?'],
   talkBad:['Не подходи!','Уйди, лихой человек!','Стража-а!','Это он! Он!'],
   look:['Вор...','Гляди-ка, он...','Недобрый взгляд...','Это тот самый?'],
@@ -915,7 +920,7 @@ function createNpc(role,age,male,s,home,x,z){
   const look=genLook(age,male),id=Wd.npcs.length,child=age==='child',old=age==='old';
   const n={id,role,age,male,look,sett:s,home,x,z,y:0,yaw:rnd(0,TAU),vx:0,vz:0,spd:0,walkPh:rnd(0,6),state:'routine',task:'',stT:rnd(.5,5),path:[],
     hp:0,maxhp:0,skill:0,str:0,weapon:'fist',dead:false,ko:0,stun:0,fall:0,fallDir:1,atkT:-1,atkCd:0,hostile:false,alert:0,visT:rnd(0,.3),seesP:false,knows:null,ident:0,hurt:0,curCool:0,talkCool:rnd(0,5),
-    inv:[],mode:'',c:null,bub:null,brave:rnd(0,1),pools:0,walkSp:1.7,blind:false,sleeping:false,lod:0,dP:99,identifyCd:0,headTurn:0,chatT:0,blockT:0,blockCd:0,retreatT:0,throwPoseT:0,atkKind:'strike'};
+    inv:[],mode:'',c:null,bub:null,brave:rnd(0,1),pools:0,walkSp:1.7,blind:false,sleeping:false,lod:0,dP:99,identifyCd:0,headTurn:0,chatT:0,blockT:0,blockCd:0,retreatT:0,throwPoseT:0,atkKind:'strike',walkStyle:age==='child'?'child':age==='old'?'old':role==='guard'?'guard':pick(['normal','normal','normal','brisk'])};
   if(role==='guard'){n.maxhp=120;n.skill=rnd(.6,.9);n.str=rnd(.65,.9);n.walkSp=1.9}
   else if(child){n.maxhp=28;n.skill=.05;n.str=.1;n.walkSp=2.4}
   else if(old){n.maxhp=45;n.skill=.1;n.str=.2;n.walkSp=1.15}
@@ -961,7 +966,9 @@ function nextTask(n){
   if(night&&n.home&&n.home.beds.length){const b=n.home.beds[0];routeTo(n,b.stand.x,b.stand.z);n.task='sleep';return}
   if(eve&&n.home&&Math.random()<.5){routeTo(n,n.home.inPt.x,n.home.inPt.z);n.task='idle';n.stT=rnd(10,25);return}
   const r=Math.random();
-  if(n.age==='adult'&&n.role==='peasant'&&r<.5&&s&&s.fields.length&&t>6&&t<18.5){const f=pick(s.fields);routeTo(n,rnd(f.x0+1,f.x1-1),rnd(f.z0+1,f.z1-1));n.task='work';n.stT=rnd(12,26);return}
+  if(n.age==='child'&&t>7&&t<19&&r<.22&&s){const friend=s.npcs.find(o=>o!==n&&o.age==='child'&&!o.dead&&o.ko<=0&&!o.sleeping&&o.state==='routine'&&!o.talkWith&&Math.hypot(o.x-n.x,o.z-n.z)<7);if(friend){const dur=rnd(5,9);n.task=friend.task='play';n.talkWith=friend;friend.talkWith=n;n.stT=friend.stT=dur;n.playT=friend.playT=dur;return}}
+  if(n.age==='adult'&&n.role==='peasant'&&n.talkCool<=0&&s&&Math.random()<.018){const peer=s.npcs.find(o=>o!==n&&o.age==='adult'&&o.role==='peasant'&&!o.dead&&o.ko<=0&&o.state==='routine'&&!o.path.length&&!o.talkWith&&Math.hypot(o.x-n.x,o.z-n.z)<3);if(peer){const scuffle=chance(.3),dur=scuffle?2.6:3.8;n.task=peer.task=scuffle?'scuffle':'argue';n.talkWith=peer;peer.talkWith=n;n.socialRole='initiator';peer.socialRole='responder';n.socialT=peer.socialT=dur;n.socialHit=false;n.socialSaid=false;n.stT=peer.stT=dur;n.talkCool=peer.talkCool=rnd(25,50);return}}
+  if(n.age==='adult'&&n.role==='peasant'&&s&&t>6&&t<18.5){if(r<.42&&s.fields.length){const f=pick(s.fields);routeTo(n,rnd(f.x0+1,f.x1-1),rnd(f.z0+1,f.z1-1));n.workType='garden';n.task='work';n.stT=rnd(12,26);return}if(r<.49&&n.home){routeTo(n,n.home.outPt.x+rnd(-.35,.35),n.home.outPt.z+rnd(-.35,.35));n.workType='repair';n.task='work';n.stT=rnd(7,15);return}if(r<.55&&n.home){routeTo(n,n.home.outPt.x+rnd(-1,1),n.home.outPt.z+rnd(-1,1));n.workType=chance(.55)?'carry':'sweep';n.task='work';n.stT=rnd(6,12);return}}
   if(r<.78&&s){const p=Math.random()<.35&&s.cross?{x:s.x+rnd(-2,2),z:s.z+rnd(-s.lenH+6,s.lenH-6)}:{x:s.x+rnd(-s.lenH+4,s.lenH-4),z:s.z+rnd(-2,2)};
     routeTo(n,p.x,p.z);n.task='walk';n.stT=rnd(2,8);if(n.age==='child'&&Math.random()<.6)n.run=true;return}
   n.task='idle';n.stT=rnd(3,9);
@@ -974,7 +981,7 @@ function routine(n,dt){
     if(done){n.run=false;if(n.task==='sleep'&&n.home&&n.home.beds[0]){lieDown(n,n.home.beds[0],n.home.residents.indexOf(n))}else if(n.task==='work'){n.mode='work'}else n.stT=Math.max(n.stT,rnd(1,4))}return}
   n.spd*=.8;n.stT-=dt;
   if(n.task==='work'){n.mode='work'}
-  else if((n.task==='talk'||n.task==='listen')&&n.talkWith&&!n.talkWith.dead){const o=n.talkWith,d=Math.hypot(o.x-n.x,o.z-n.z),target=Math.atan2(-(o.x-n.x),-(o.z-n.z));if(d>2.7){stepToward(n,o.x,o.z,1.25,dt,2.35);n.mode='';return}n.mode='talk';n.yaw+=clamp(angDiff(n.yaw,target),-dt*3,dt*3);n.headTurn=clamp(angDiff(n.yaw,target),-.45,.45);n.chatT-=dt;if(n.task==='talk'&&n.chatT<=0){say(n,pick(LN.social),2200);n.chatT=rnd(2.6,4.4);if(o.state==='routine'&&o.task==='talk')o.chatT=Math.max(o.chatT,1.25)}}
+  else if((n.task==='talk'||n.task==='listen'||n.task==='play'||n.task==='argue'||n.task==='scuffle')&&n.talkWith&&!n.talkWith.dead){const o=n.talkWith,d=Math.hypot(o.x-n.x,o.z-n.z),target=Math.atan2(-(o.x-n.x),-(o.z-n.z));if(d>(n.task==='play'?2.1:2.7)){stepToward(n,o.x,o.z,n.task==='play'?2.3:1.25,dt,n.task==='play'?1.3:2.35);n.mode=n.task==='play'?'play':'';return}n.mode=n.task==='play'?'play':n.task==='argue'?'argue':n.task==='scuffle'?(n.socialRole==='initiator'&&(n.socialT||0)<.8?'shove':n.socialRole==='responder'?'block':'argue'):'talk';n.yaw+=clamp(angDiff(n.yaw,target),-dt*3,dt*3);n.headTurn=clamp(angDiff(n.yaw,target),-.45,.45);if(n.task==='talk'){n.chatT-=dt;if(n.chatT<=0){say(n,pick(LN.social),2200);n.chatT=rnd(2.6,4.4);if(o.state==='routine'&&o.task==='talk')o.chatT=Math.max(o.chatT,1.25)}}if(n.task==='play'){n.playT=Math.max(0,(n.playT||0)-dt);if(n.playT<.5){n.task=o.task='idle';n.talkWith=o.talkWith=null;n.mode=o.mode='';n.stT=o.stT=2}}if(n.task==='argue'||n.task==='scuffle'){n.socialT=(n.socialT||0)-dt;if(n.task==='argue'&&n.socialRole==='initiator'&&!n.socialSaid){say(n,pick(LN.quarrel),1800);say(o,pick(LN.quarrel),1800);n.socialSaid=true}if(n.task==='scuffle'&&n.socialRole==='initiator'&&!n.socialHit&&n.socialT<.65){const dx=o.x-n.x,dz=o.z-n.z,d0=Math.hypot(dx,dz)||1;o.vx+=dx/d0*1.7;o.vz+=dz/d0*1.7;o.blockT=.35;n.socialHit=true;say(n,'Да ты совсем страх потерял?',1800);say(o,'Уймись, горячая голова!',1800)}if(n.socialT<=0){n.task=o.task='idle';n.talkWith=o.talkWith=null;n.mode=o.mode='';n.stT=o.stT=2}}}
   else{n.mode='';n.talkWith=null}
   if(n.stT<=0){n.mode='';n.task='';n.talkWith=null;nextTask(n)}
 }
@@ -1072,12 +1079,12 @@ function playerDie(){
    14. БОЙ
    ============================================================ */
 function killNpc(n,byPlayer){
-  if(n.dead)return;n.dead=true;n.state='dead';n.ko=0;n.hostile=false;n.mode='';n.atkT=-1;n.sleeping=false;n.fallDir=Math.random()<.7?1:-1;n.pools=0;n.pT=0;
+  if(n.dead)return;n.dead=true;n.state='dead';n.ko=0;n.hostile=false;n.mode='';n.atkT=-1;n.sleeping=false;n.fallDir=Math.random()<.7?1:-1;n.ragT=0;n.ragSeed=rnd(0,TAU);n.ragRoll=rnd(-.32,.32);n.spd=0;n.pools=0;n.pT=0;
   if(P.held===n){P.held=null;P.state='ok'}if(n.torchFire)n.torchFire.lit=false;
   if(!Wd.bodies.includes(n))Wd.bodies.push(n);AU.thud(att(n.x,n.z,30));if(n.bub){n.bub.el.remove();BUB.list.splice(BUB.list.indexOf(n),1);n.bub=null}
 }
 function knockOut(n,t){
-  n.state='ko';n.ko=t;n.mode='';n.atkT=-1;n.fallDir=Math.random()<.7?1:-1;n.sleeping=false;n.path=[];
+  n.state='ko';n.ko=t;n.mode='';n.atkT=-1;n.fallDir=Math.random()<.7?1:-1;n.ragT=0;n.ragSeed=rnd(0,TAU);n.ragRoll=rnd(-.32,.32);n.spd=0;n.sleeping=false;n.path=[];
   if(!Wd.bodies.includes(n))Wd.bodies.push(n);n.reported=false;AU.thud(att(n.x,n.z,30)*.7);
 }
 function reactToAttack(n){
@@ -1137,8 +1144,8 @@ function updateNpc(n,dt){
   if(!near){n.lod+=dt;if(n.lod<.4)return;dt=n.lod;n.lod=0}
   n.atkCd-=dt;n.hurt-=dt;n.curCool-=dt;n.talkCool-=dt;n.assT=(n.assT||0)-dt;n.identifyCd=Math.max(0,n.identifyCd-dt);n.blockCd=Math.max(0,n.blockCd-dt);n.blockT=Math.max(0,n.blockT-dt);n.block=n.blockT>0;n.retreatT=Math.max(0,n.retreatT-dt);n.throwPoseT=Math.max(0,n.throwPoseT-dt);if(n.throwPoseT<=0&&n.mode==='throw')n.mode='';
   const st=n.state;
-  if(st==='dead'){if(near&&n.pools<5&&n.fall>.8){n.pT-=dt;if(n.pT<=0){n.pT=.8;n.pools++;bleedPuddle(n)}}}
-  else if(st==='ko'){n.ko-=dt;if(n.ko<=0)wakeNpc(n)}
+  if(st==='dead'){n.ragT=(n.ragT||0)+dt;n.spd*=Math.exp(-dt*8);if(near&&n.pools<5&&n.fall>.8){n.pT-=dt;if(n.pT<=0){n.pT=.8;n.pools++;bleedPuddle(n)}}}
+  else if(st==='ko'){n.ko-=dt;n.ragT=(n.ragT||0)+dt;n.spd*=Math.exp(-dt*8);if(n.ko<=0)wakeNpc(n)}
   else if(st==='held'){}
   else if(n.stun>0){n.stun-=dt}
   else aiThink(n,dt,near);
